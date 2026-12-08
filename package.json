@@ -1,6 +1,6 @@
 {
   "name": "@tracht-digital-labs/tds-ext-ai",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "KI-Zugänge: persönliche API-Tokens für Claude Code (MCP) und ChatGPT (Custom GPT), die Ratgeber- und Shop-Entwürfe anlegen und bearbeiten.",
   "license": "UNLICENSED",
   "private": false,
