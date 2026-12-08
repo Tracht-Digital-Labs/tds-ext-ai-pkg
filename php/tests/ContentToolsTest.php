@@ -1,0 +1,120 @@
+<?php
+declare(strict_types=1);
+
+namespace Tds\Ext\Ai\Tests;
+
+use PHPUnit\Framework\TestCase;
+use Tds\Ext\Ai\Support\ContentTools;
+use Tds\Ext\Ai\Support\TokenContext;
+use Tds\Ext\Ai\Support\ToolError;
+use Tds\Ext\Ai\Tests\Support\FakeForwarder;
+
+/** The tools write drafts only, leave live content alone and keep what an edit does not name. */
+final class ContentToolsTest extends TestCase
+{
+    private const ONE_BLOG = ['GET /blogs' => ['status' => 200, 'body' => ['blogs' => [['blog_key' => 'journal']]]]];
+
+    public function test_a_new_article_is_saved_as_a_draft_in_the_only_blog(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/router-wechseln' => ['status' => 404, 'body' => ['error' => 'Post not found']],
+        ]);
+        $out = (new ContentTools($api))->call('blog_save_draft', ['slug' => 'router-wechseln', 'title' => 'Router wechseln', 'body' => 'Text']);
+
+        self::assertTrue($out['created']);
+        $sent = $api->lastBody('PUT');
+        self::assertTrue($sent['draft']);
+        self::assertSame('de', $sent['lang']);
+        self::assertSame('allgemein', $sent['category']);
+    }
+
+    public function test_a_published_article_is_never_changed(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/live' => ['status' => 200, 'body' => ['slug' => 'live', 'draft' => 0]],
+        ]);
+        try {
+            (new ContentTools($api))->call('blog_save_draft', ['slug' => 'live', 'title' => 'T', 'body' => 'B']);
+            self::fail('A published article was written.');
+        } catch (ToolError $e) {
+            self::assertStringContainsString('veröffentlicht', $e->getMessage());
+        }
+        self::assertNull($api->lastBody('PUT'));
+    }
+
+    public function test_editing_a_draft_keeps_the_fields_it_does_not_name(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/entwurf' => ['status' => 200, 'body' => [
+                'draft' => 1, 'excerpt' => 'Anriss', 'category' => 'sicherheit', 'tags' => 'wlan', 'author_id' => 3, 'cover_hint' => null,
+            ]],
+        ]);
+        (new ContentTools($api))->call('blog_save_draft', ['slug' => 'entwurf', 'title' => 'Neu', 'body' => 'Neu']);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame('Anriss', $sent['excerpt']);
+        self::assertSame('sicherheit', $sent['category']);
+        self::assertSame(3, $sent['author_id']);
+        self::assertTrue($sent['draft']);
+    }
+
+    public function test_several_blogs_need_a_name(): void
+    {
+        $api = new FakeForwarder(['GET /blogs' => ['status' => 200, 'body' => ['blogs' => [['blog_key' => 'a'], ['blog_key' => 'b']]]]]);
+        $this->expectException(ToolError::class);
+        (new ContentTools($api))->call('blog_list_posts', []);
+    }
+
+    public function test_a_new_product_is_a_draft(): void
+    {
+        $api = new FakeForwarder(['POST /shop/products' => ['status' => 201, 'body' => ['id' => 7]]]);
+        $out = (new ContentTools($api))->call('shop_create_product', ['slug' => 'x-check', 'title' => 'X', 'category' => 'webauftritt', 'status' => 'published']);
+
+        self::assertSame(7, $out['id']);
+        self::assertSame('draft', $api->lastBody('POST')['status']);
+    }
+
+    public function test_a_released_product_is_never_changed(): void
+    {
+        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => ['product' => ['status' => 'published']]]]);
+        $this->expectException(ToolError::class);
+        (new ContentTools($api))->call('shop_update_product', ['id' => 5, 'title' => 'Neu']);
+    }
+
+    public function test_a_product_edit_keeps_what_it_does_not_name_and_sends_no_status(): void
+    {
+        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => [
+            'product' => ['status' => 'draft', 'kind' => 'digital', 'category' => 'webauftritt', 'editorial_status' => 'published', 'tags' => null, 'brand' => null],
+            'translations' => ['de' => ['slug' => 'check', 'title' => 'Alt', 'teaser' => 'T', 'body' => 'B', 'body_format' => 'markdown', 'facts' => '[{"label":"Dauer","value":"1 Woche"}]', 'faq' => null]],
+        ]]]);
+        (new ContentTools($api))->call('shop_update_product', ['id' => 5, 'title' => 'Neu']);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame('Neu', $sent['title']);
+        self::assertSame('digital', $sent['kind']);
+        self::assertSame('webauftritt', $sent['category']);
+        self::assertSame([['label' => 'Dauer', 'value' => '1 Woche']], $sent['facts']);
+        self::assertArrayNotHasKey('status', $sent);
+        self::assertArrayNotHasKey('faq', $sent);
+    }
+
+    public function test_a_route_refusal_reaches_the_model_with_its_message(): void
+    {
+        $api = new FakeForwarder(['POST /shop/products' => ['status' => 422, 'body' => ['error' => 'Titel fehlt.']]]);
+        $this->expectExceptionMessage('Titel fehlt.');
+        (new ContentTools($api))->call('shop_create_product', ['slug' => 'x-check', 'category' => 'webauftritt']);
+    }
+
+    public function test_there_is_no_tool_that_publishes_or_deletes(): void
+    {
+        foreach (ContentTools::definitions() as $tool) {
+            self::assertDoesNotMatchRegularExpression('/publish|delete|remove|offer|price/', $tool->name);
+        }
+    }
+
+    public function test_a_principal_sees_only_the_tools_of_its_scopes(): void
+    {
+        $names = array_map(static fn ($t): string => $t->name, ContentTools::availableTo(new TokenContext(1, null, ['blog:read'])));
+        self::assertSame(['blog_list_posts', 'blog_get_post'], $names);
+    }
+}
