@@ -9,7 +9,11 @@ use Tds\Ext\Ai\Support\TokenContext;
 use Tds\Ext\Ai\Support\ToolError;
 use Tds\Ext\Ai\Tests\Support\FakeForwarder;
 
-/** The tools write drafts only, leave live content alone and keep what an edit does not name. */
+/**
+ * The draft tools write drafts only and leave live content alone; live content
+ * changes only through the `*_update_published` tools, which never change the
+ * publication state. Every edit keeps what it does not name.
+ */
 final class ContentToolsTest extends TestCase
 {
     private const ONE_BLOG = ['GET /blogs' => ['status' => 200, 'body' => ['blogs' => [['blog_key' => 'journal']]]]];
@@ -105,11 +109,70 @@ final class ContentToolsTest extends TestCase
         (new ContentTools($api))->call('shop_create_product', ['slug' => 'x-check', 'category' => 'webauftritt']);
     }
 
-    public function test_there_is_no_tool_that_publishes_or_deletes(): void
+    public function test_there_is_no_tool_that_publishes_unpublishes_or_deletes(): void
     {
         foreach (ContentTools::definitions() as $tool) {
-            self::assertDoesNotMatchRegularExpression('/publish|delete|remove|offer|price/', $tool->name);
+            self::assertDoesNotMatchRegularExpression('/(^|_)(un)?publish(_|$)|delete|remove|offer|price/', $tool->name);
         }
+    }
+
+    public function test_editing_a_published_article_keeps_it_live_with_its_date_and_unnamed_fields(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/live' => ['status' => 200, 'body' => [
+                'draft' => 0, 'title' => 'Alt', 'body' => 'Alter Text', 'excerpt' => 'Anriss', 'meta_description' => 'Meta',
+                'category' => 'sicherheit', 'tags' => 'wlan', 'author_id' => 3, 'cover_hint' => 'router', 'published_at' => '2026-01-01 10:00:00',
+            ]],
+        ]);
+        $out = (new ContentTools($api))->call('blog_update_published', ['slug' => 'live', 'body' => 'Neuer Text']);
+
+        $sent = $api->lastBody('PUT');
+        self::assertTrue($out['live']);
+        self::assertFalse($sent['draft']);
+        self::assertSame('Neuer Text', $sent['body']);
+        self::assertSame('Alt', $sent['title']);
+        self::assertSame('Meta', $sent['meta_description']);
+        self::assertSame('sicherheit', $sent['category']);
+        self::assertSame('router', $sent['cover_hint']);
+        self::assertArrayNotHasKey('published_at', $sent, 'the route keeps the stored date');
+    }
+
+    public function test_the_live_article_tool_refuses_a_draft(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/entwurf' => ['status' => 200, 'body' => ['draft' => 1, 'title' => 'T', 'body' => 'B']],
+        ]);
+        $this->expectExceptionMessage('blog_save_draft');
+        (new ContentTools($api))->call('blog_update_published', ['slug' => 'entwurf', 'body' => 'Neu']);
+    }
+
+    public function test_editing_a_released_product_sends_no_status(): void
+    {
+        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => [
+            'product' => ['status' => 'published', 'kind' => 'digital', 'category' => 'webauftritt'],
+            'translations' => ['de' => ['slug' => 'check', 'title' => 'Alt', 'teaser' => 'T', 'body' => 'B']],
+        ]]]);
+        $out = (new ContentTools($api))->call('shop_update_published', ['id' => 5, 'summary' => 'Kurz gesagt.']);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame('published', $out['status']);
+        self::assertSame('Kurz gesagt.', $sent['summary']);
+        self::assertSame('Alt', $sent['title']);
+        self::assertArrayNotHasKey('status', $sent);
+    }
+
+    public function test_the_live_product_tool_refuses_a_draft(): void
+    {
+        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => ['product' => ['status' => 'draft']]]]);
+        $this->expectExceptionMessage('shop_update_product');
+        (new ContentTools($api))->call('shop_update_published', ['id' => 5, 'title' => 'Neu']);
+    }
+
+    public function test_a_draft_scope_does_not_reach_live_content(): void
+    {
+        $names = array_map(static fn ($t): string => $t->name, ContentTools::availableTo(new TokenContext(1, null, ['blog:read', 'blog:write', 'shop:read', 'shop:write'])));
+        self::assertNotContains('blog_update_published', $names);
+        self::assertNotContains('shop_update_published', $names);
     }
 
     public function test_a_principal_sees_only_the_tools_of_its_scopes(): void

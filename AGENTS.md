@@ -21,7 +21,7 @@ composer install && composer test   # phpunit (SQLite, no MariaDB needed)
 
 ## Hard rules
 
-- **Drafts only.** No tool publishes, deletes, or touches prices and offers. A published article or product is refused, never edited.
+- **Drafts by default.** No tool publishes, unpublishes, deletes, or touches prices and offers. The draft tools refuse live content; only `*_update_published` edits it, under its own `*:edit-published` scope, and never changes the publication state.
 - Tools go through the panel's own routes (`InProcessDispatcher`), never around them to a repository. The one exception is the shop's readiness check, which has no route.
 - An edit reads the record and lays the given fields over it; the panel routes write whole records.
 - A token is stored as SHA-256 only and shown once. Its scopes never exceed its issuer's permissions.
