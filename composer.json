@@ -21,12 +21,12 @@
   ],
   "autoload": {
     "psr-4": {
-      "Tds\Ext\Ai\\": "php/src/"
+      "Tds\\Ext\\Ai\\": "php/src/"
     }
   },
   "autoload-dev": {
     "psr-4": {
-      "Tds\Ext\Ai\Tests\\": "php/tests/"
+      "Tds\\Ext\\Ai\\Tests\\": "php/tests/"
     }
   },
   "config": {
