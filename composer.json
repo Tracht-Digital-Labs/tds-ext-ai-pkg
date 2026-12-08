@@ -3,7 +3,7 @@
   "description": "AI access to the journal and the shop (backend Module): personal API tokens, an MCP server for Claude Code and OpenAPI tools for ChatGPT.",
   "type": "library",
   "license": "proprietary",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "require": {
     "php": ">=8.1",
     "slim/slim": "^4.13",
