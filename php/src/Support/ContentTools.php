@@ -13,11 +13,15 @@ use Tds\Frontend\Contract\UserContext;
  * Every tool goes through the panel's own route ({@see Forwarder}), so its
  * validation, translation and cache events apply unchanged. On top of that:
  *
- * - Nothing goes live. A journal article is always saved with `draft: true`, a
- *   product never carries a status, and there is no publish tool.
- * - Live content is left alone. Saving a published article as a draft would
- *   take it off the journal, and a product edit is visible at once, so both
- *   refuse a published target.
+ * - Nothing new goes live. A new article is always saved with `draft: true`, a
+ *   product never carries a status, and there is no publish or unpublish tool.
+ * - The draft tools leave live content alone. Saving a published article as a
+ *   draft would take it off the journal, and a product edit is visible at
+ *   once, so both refuse a published target.
+ * - Live content changes only through the two `*_update_published` tools and
+ *   their own scopes (`*:edit-published`), which a token carries only when its
+ *   issuer ticked them. They change text and fields, never the publication
+ *   state, date, prices or offers, and refuse a draft.
  * - An edit keeps what it does not name. The panel routes write whole records
  *   (a missing category becomes `allgemein`), so an edit reads the record first
  *   and lays the given fields over it.
@@ -161,6 +165,37 @@ final class ContentTools
                 false,
                 ['type' => 'object', 'properties' => ['id' => $id, 'lang' => $lang] + $productFields, 'required' => ['id']],
             ),
+            new Tool(
+                'blog_update_published',
+                'Veröffentlichten Ratgeber-Artikel überarbeiten',
+                'Ändert Text und Felder eines veröffentlichten Artikels; die Änderung ist sofort live. Er bleibt veröffentlicht, '
+                    . 'Datum und Adresse bleiben. Nicht angegebene Felder bleiben erhalten. Für Entwürfe blog_save_draft nehmen.',
+                'blog:edit-published',
+                false,
+                [
+                    'type' => 'object',
+                    'properties' => [
+                        'blog' => $blog,
+                        'slug' => $slug,
+                        'lang' => $lang,
+                        'title' => ['type' => 'string', 'description' => 'Überschrift; nennt den Gegenstand.'],
+                        'body' => ['type' => 'string', 'description' => 'Vollständiger Artikeltext in Markdown, Zwischenüberschriften ab ##.'],
+                        'excerpt' => ['type' => 'string', 'description' => 'Anriss für Übersichten, ein bis zwei Sätze.'],
+                        'meta_description' => ['type' => 'string', 'maxLength' => 160, 'description' => 'Beschreibung für Suchergebnisse.'],
+                        'tags' => ['type' => 'string', 'description' => 'Schlagwörter, durch Komma getrennt.'],
+                    ],
+                    'required' => ['slug'],
+                ],
+            ),
+            new Tool(
+                'shop_update_published',
+                'Freigegebenes Shop-Produkt überarbeiten',
+                'Ändert eine Sprachfassung eines freigegebenen Produkts; die Änderung ist sofort live. Status, Preise und Angebote '
+                    . 'bleiben. Nicht angegebene Felder bleiben erhalten. Für Entwürfe shop_update_product nehmen.',
+                'shop:edit-published',
+                false,
+                ['type' => 'object', 'properties' => ['id' => $id, 'lang' => $lang] + $productFields, 'required' => ['id']],
+            ),
         ];
     }
 
@@ -195,7 +230,9 @@ final class ContentTools
             'shop_get_product' => $this->expect('GET', '/shop/products/' . self::id($args)),
             'shop_check_product' => $this->shopCheckProduct($args),
             'shop_create_product' => $this->shopCreateProduct($args),
-            'shop_update_product' => $this->shopUpdateProduct($args),
+            'shop_update_product' => $this->shopUpdateProduct($args, false),
+            'blog_update_published' => $this->blogUpdatePublished($args),
+            'shop_update_published' => $this->shopUpdateProduct($args, true),
             default => throw new ToolError("Unbekanntes Werkzeug: {$name}"),
         };
     }
@@ -271,6 +308,37 @@ final class ContentTools
     }
 
     /** @param array<string,mixed> $args @return array<string,mixed> */
+    private function blogUpdatePublished(array $args): array
+    {
+        $blog = $this->blogKey($args);
+        $slug = self::slug($args);
+        $lang = self::lang($args);
+        $path = "/blogs/{$blog}/posts/{$slug}";
+
+        $current = $this->expect('GET', $path, ['lang' => $lang]);
+        if ((bool) ($current['draft'] ?? true)) {
+            throw new ToolError('Dieser Artikel ist ein Entwurf; Entwürfe ändert blog_save_draft.');
+        }
+
+        // published_at is left out: the route keeps the stored date for a
+        // non-draft save, and the article never leaves the journal.
+        $kept = static fn (string $field): mixed => array_key_exists($field, $args) ? $args[$field] : ($current[$field] ?? null);
+        $this->expect('PUT', $path, [], [
+            'lang' => $lang,
+            'title' => (string) $kept('title'),
+            'body' => (string) $kept('body'),
+            'draft' => false,
+            'excerpt' => (string) ($kept('excerpt') ?? ''),
+            'meta_description' => $kept('meta_description'),
+            'category' => (string) ($current['category'] ?? 'allgemein'),
+            'tags' => $kept('tags'),
+            'cover_hint' => $current['cover_hint'] ?? null,
+            'author_id' => $current['author_id'] ?? null,
+        ]);
+        return ['blog' => $blog, 'slug' => $slug, 'lang' => $lang, 'draft' => false, 'live' => true];
+    }
+
+    /** @param array<string,mixed> $args @return array<string,mixed> */
     private function shopCheckProduct(array $args): array
     {
         $id = self::id($args);
@@ -290,17 +358,21 @@ final class ContentTools
     }
 
     /** @param array<string,mixed> $args @return array<string,mixed> */
-    private function shopUpdateProduct(array $args): array
+    private function shopUpdateProduct(array $args, bool $published): array
     {
         $id = self::id($args);
         $lang = self::lang($args);
         $current = $this->expect('GET', "/shop/products/{$id}");
         $product = (array) ($current['product'] ?? []);
-        if (($product['status'] ?? null) === 'published') {
+        $isPublished = ($product['status'] ?? null) === 'published';
+        if ($isPublished && !$published) {
             throw new ToolError(
-                "Produkt {$id} ist freigegeben. Über die KI-Schnittstelle werden nur Entwürfe geändert; "
-                . 'ein freigegebenes Produkt bitte im Panel bearbeiten.',
+                "Produkt {$id} ist freigegeben. shop_update_product ändert nur Entwürfe; "
+                . 'ein freigegebenes Produkt ändert shop_update_published (eigenes Recht) oder das Panel.',
             );
+        }
+        if (!$isPublished && $published) {
+            throw new ToolError("Produkt {$id} ist nicht freigegeben; Entwürfe ändert shop_update_product.");
         }
 
         $translation = (array) ($current['translations'][$lang] ?? []);

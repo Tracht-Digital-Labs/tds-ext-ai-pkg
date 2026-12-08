@@ -64,8 +64,8 @@ function Connect() {
         Authentifizierung „API-Schlüssel“, Typ „Bearer“, und den Token eintragen.
       </p>
       <p className="marginalia">
-        Über diese Zugänge entstehen nur Entwürfe. Veröffentlicht wird weiterhin hier im Panel; Preise und Angebote
-        bleiben ebenfalls hier.
+        Über diese Zugänge entstehen Entwürfe. Veröffentlicht wird weiterhin hier im Panel; Preise und Angebote
+        bleiben ebenfalls hier. Veröffentlichtes ändert ein Token nur mit einem Recht „… überarbeiten (sofort live)“.
       </p>
     </div>
   );

@@ -34,12 +34,19 @@ ChatGPT ─────POST /ai/v1/tools/{name}───────┤
 | `shop_check_product` | `shop:read` | `ProductRepository::problems()` (no route exists) |
 | `shop_create_product` | `shop:write` | `POST /shop/products` (always a draft) |
 | `shop_update_product` | `shop:write` | `PUT /shop/products/{id}`, no `status` sent |
+| `blog_update_published` | `blog:edit-published` | `PUT /blogs/{blog}/posts/{slug}` with `draft: false`, no `published_at` |
+| `shop_update_published` | `shop:edit-published` | `PUT /shop/products/{id}`, no `status` sent |
 
 Why the draft rules are here and not in the routes:
 
 - `PUT /blogs/…/posts/{slug}` with `draft: true` on a published article takes it **off** the
   journal. `blog_save_draft` therefore refuses a published target.
 - A product edit is visible at once, so `shop_update_product` refuses a `published` product.
+- Live content changes only through `*_update_published`, gated by `*:edit-published`. These
+  scopes exist only on tokens; the issuer needs the panel's `*:write`, and they imply `write`
+  and `read` (`Scopes::implied`). The tools refuse a draft and never change the state: the
+  blog route keeps `published_at` on a non-draft save, the shop route keeps `status` when none
+  is sent.
 - Both routes write whole records: a missing `category` becomes `allgemein`, a missing
   `kind` becomes `affiliate`. The tools read first and merge.
 

@@ -6,7 +6,8 @@ import { defineExtension } from "@tracht-digital-labs/tds-frontend-contract";
  * Claude Code reaches the journal and the shop through the MCP server at
  * `/mcp`, a custom GPT through the Actions described at `/ai/v1/openapi.json`.
  * Both authenticate with a token issued here, carry only the scopes chosen for
- * it, and only ever create or edit drafts.
+ * it, and create or edit drafts; live content only under the opt-in
+ * `*:edit-published` scopes.
  *
  * Issuing a token is done once per device or assistant, so it lives under
  * Einstellungen rather than in the navigation.

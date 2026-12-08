@@ -20,7 +20,8 @@ final class McpServer
     public const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
     public const INSTRUCTIONS = 'Inhalte von Tracht Digital Solutions: der Ratgeber (blog.tracht-digital.de) und der Shop '
-        . '(shop.tracht-digital.de). Deutsch zuerst. Alles, was hier geschrieben wird, ist ein Entwurf; veröffentlicht wird im Panel. '
+        . '(shop.tracht-digital.de). Deutsch zuerst. Neue Inhalte entstehen als Entwurf; veröffentlicht wird im Panel. Die Werkzeuge *_update_published ändern Veröffentlichtes sofort live: '
+        . 'nur auf ausdrücklichen Auftrag und nach Zeigen der Änderung. '
         . 'Vor dem Schreiben bestehende Inhalte lesen, um Ton, Kategorien und Adressen zu übernehmen.';
 
     public function __construct(

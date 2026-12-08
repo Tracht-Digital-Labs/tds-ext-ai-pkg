@@ -223,7 +223,7 @@ final class AiModule extends AbstractModule implements ApiDocSource
     {
         $scopes = [];
         foreach (Scopes::ALL as $id => $label) {
-            if ($user->has($id)) {
+            if ($user->has(Scopes::requiredPermission($id))) {
                 $scopes[] = ['id' => $id, 'label' => $label];
             }
         }
