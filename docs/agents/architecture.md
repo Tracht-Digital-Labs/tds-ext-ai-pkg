@@ -49,6 +49,10 @@ Why the draft rules are here and not in the routes:
   is sent.
 - Both routes write whole records: a missing `category` becomes `allgemein`, a missing
   `kind` becomes `affiliate`. The tools read first and merge.
+- The same holds for an article's answer blocks (`short_answer`, `related_product`, `faq`,
+  blog-cms 0.3.11): left out of a PUT they are erased, so both article tools send the stored
+  values for every block the call does not name. `blog_get_post` returns them as the panel
+  route reads them.
 
 A tool without `blog` uses the only blog; with several it asks for one.
 

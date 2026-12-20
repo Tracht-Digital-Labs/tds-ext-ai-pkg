@@ -137,6 +137,126 @@ final class ContentToolsTest extends TestCase
         self::assertArrayNotHasKey('published_at', $sent, 'the route keeps the stored date');
     }
 
+    public function test_editing_a_published_article_never_erases_its_answer_blocks(): void
+    {
+        // The route writes whole records: an answer block the tool leaves out
+        // is gone from the live article.
+        $faq = [['question' => 'Wie lange?', 'answer' => 'Zwei Wochen.']];
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/live' => ['status' => 200, 'body' => [
+                'draft' => 0, 'title' => 'Alt', 'body' => 'Alter Text',
+                'short_answer' => 'Ja, ab 490 €.', 'related_product' => 'website-check', 'faq' => $faq,
+            ]],
+        ]);
+        (new ContentTools($api))->call('blog_update_published', ['slug' => 'live', 'body' => 'Neuer Text']);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame('Ja, ab 490 €.', $sent['short_answer']);
+        self::assertSame('website-check', $sent['related_product']);
+        self::assertSame($faq, $sent['faq']);
+    }
+
+    public function test_a_live_edit_can_set_and_clear_an_answer_block(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/live' => ['status' => 200, 'body' => [
+                'draft' => 0, 'title' => 'Alt', 'body' => 'Text', 'short_answer' => 'Alt.', 'related_product' => 'website-check',
+            ]],
+        ]);
+        (new ContentTools($api))->call('blog_update_published', ['slug' => 'live', 'short_answer' => 'Neu.', 'related_product' => null]);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame('Neu.', $sent['short_answer']);
+        self::assertNull($sent['related_product']);
+        self::assertSame([], $sent['faq']);
+    }
+
+    public function test_a_draft_takes_the_answer_blocks_it_names_and_keeps_the_rest(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/entwurf' => ['status' => 200, 'body' => [
+                'draft' => 1, 'short_answer' => 'Gespeichert.', 'related_product' => 'backup-einrichten-und-testen',
+            ]],
+        ]);
+        $faq = [['question' => 'Was kostet es?', 'answer' => 'Ab 232 €.']];
+        (new ContentTools($api))->call('blog_save_draft', ['slug' => 'entwurf', 'title' => 'T', 'body' => 'B', 'faq' => $faq]);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame($faq, $sent['faq']);
+        self::assertSame('Gespeichert.', $sent['short_answer']);
+        self::assertSame('backup-einrichten-und-testen', $sent['related_product']);
+    }
+
+    public function test_reading_an_article_returns_its_answer_blocks(): void
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/live' => ['status' => 200, 'body' => [
+                'draft' => 0, 'short_answer' => 'Ja.', 'related_product' => 'website-check', 'faq' => [],
+            ]],
+        ]);
+        $post = (new ContentTools($api))->call('blog_get_post', ['slug' => 'live']);
+
+        self::assertSame('Ja.', $post['short_answer']);
+        self::assertSame('website-check', $post['related_product']);
+        self::assertSame([], $post['faq']);
+    }
+
+    public function test_both_article_tools_take_the_answer_blocks_with_the_route_limits(): void
+    {
+        foreach (['blog_save_draft', 'blog_update_published'] as $name) {
+            $props = ContentTools::find($name)?->inputSchema['properties'] ?? [];
+            self::assertSame(400, $props['short_answer']['maxLength'] ?? null, $name);
+            self::assertSame('^[a-z0-9-]{1,100}
+    {
+        $api = new FakeForwarder(self::ONE_BLOG + [
+            'GET /blogs/journal/posts/entwurf' => ['status' => 200, 'body' => ['draft' => 1, 'title' => 'T', 'body' => 'B']],
+        ]);
+        $this->expectExceptionMessage('blog_save_draft');
+        (new ContentTools($api))->call('blog_update_published', ['slug' => 'entwurf', 'body' => 'Neu']);
+    }
+
+    public function test_editing_a_released_product_sends_no_status(): void
+    {
+        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => [
+            'product' => ['status' => 'published', 'kind' => 'digital', 'category' => 'webauftritt'],
+            'translations' => ['de' => ['slug' => 'check', 'title' => 'Alt', 'teaser' => 'T', 'body' => 'B']],
+        ]]]);
+        $out = (new ContentTools($api))->call('shop_update_published', ['id' => 5, 'summary' => 'Kurz gesagt.']);
+
+        $sent = $api->lastBody('PUT');
+        self::assertSame('published', $out['status']);
+        self::assertSame('Kurz gesagt.', $sent['summary']);
+        self::assertSame('Alt', $sent['title']);
+        self::assertArrayNotHasKey('status', $sent);
+    }
+
+    public function test_the_live_product_tool_refuses_a_draft(): void
+    {
+        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => ['product' => ['status' => 'draft']]]]);
+        $this->expectExceptionMessage('shop_update_product');
+        (new ContentTools($api))->call('shop_update_published', ['id' => 5, 'title' => 'Neu']);
+    }
+
+    public function test_a_draft_scope_does_not_reach_live_content(): void
+    {
+        $names = array_map(static fn ($t): string => $t->name, ContentTools::availableTo(new TokenContext(1, null, ['blog:read', 'blog:write', 'shop:read', 'shop:write'])));
+        self::assertNotContains('blog_update_published', $names);
+        self::assertNotContains('shop_update_published', $names);
+    }
+
+    public function test_a_principal_sees_only_the_tools_of_its_scopes(): void
+    {
+        $names = array_map(static fn ($t): string => $t->name, ContentTools::availableTo(new TokenContext(1, null, ['blog:read'])));
+        self::assertSame(['blog_list_posts', 'blog_get_post'], $names);
+    }
+}
+, $props['related_product']['pattern'] ?? null, $name);
+            self::assertSame(6, $props['faq']['maxItems'] ?? null, $name);
+            self::assertSame(200, $props['faq']['items']['properties']['question']['maxLength'] ?? null, $name);
+            self::assertSame(1000, $props['faq']['items']['properties']['answer']['maxLength'] ?? null, $name);
+        }
+    }
+
     public function test_the_live_article_tool_refuses_a_draft(): void
     {
         $api = new FakeForwarder(self::ONE_BLOG + [
