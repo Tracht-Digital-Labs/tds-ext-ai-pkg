@@ -74,6 +74,24 @@ final class ContentTools
             'tags' => ['type' => 'string', 'description' => 'Schlagwörter, durch Komma getrennt.'],
             'brand' => ['type' => 'string', 'description' => 'Marke (Partnerprodukte).'],
         ];
+        // The article's answer blocks (blog-cms 0.3.11), with the route's own limits.
+        $answerFields = [
+            'short_answer' => ['type' => 'string', 'maxLength' => 400, 'description' => 'Kurzantwort über dem Text: die Antwort auf den Titel in zwei bis drei Sätzen.'],
+            'related_product' => ['type' => 'string', 'pattern' => '^[a-z0-9-]{1,100}$', 'description' => 'Slug der passenden Shop-Leistung in dieser Sprache, aus shop_list_products.'],
+            'faq' => [
+                'type' => 'array',
+                'maxItems' => 6,
+                'description' => 'Häufige Fragen am Artikelende; die Antwort steht im ersten Satz.',
+                'items' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'question' => ['type' => 'string', 'maxLength' => 200],
+                        'answer' => ['type' => 'string', 'maxLength' => 1000],
+                    ],
+                    'required' => ['question', 'answer'],
+                ],
+            ],
+        ];
         $none = ['type' => 'object', 'properties' => new \stdClass()];
 
         return [
@@ -88,7 +106,7 @@ final class ContentTools
             new Tool(
                 'blog_get_post',
                 'Ratgeber-Artikel lesen',
-                'Liest einen Artikel vollständig, mit Text in Markdown.',
+                'Liest einen Artikel vollständig: Text in Markdown, Kurzantwort, passende Leistung und FAQ.',
                 'blog:read',
                 true,
                 ['type' => 'object', 'properties' => ['blog' => $blog, 'slug' => $slug, 'lang' => $lang], 'required' => ['slug']],
@@ -112,7 +130,7 @@ final class ContentTools
                         'meta_description' => ['type' => 'string', 'maxLength' => 160, 'description' => 'Beschreibung für Suchergebnisse.'],
                         'category' => ['type' => 'string', 'description' => 'Kategorie, z. B. aus blog_list_posts.'],
                         'tags' => ['type' => 'string', 'description' => 'Schlagwörter, durch Komma getrennt.'],
-                    ],
+                    ] + $answerFields,
                     'required' => ['slug', 'title', 'body'],
                 ],
             ),
@@ -183,7 +201,7 @@ final class ContentTools
                         'excerpt' => ['type' => 'string', 'description' => 'Anriss für Übersichten, ein bis zwei Sätze.'],
                         'meta_description' => ['type' => 'string', 'maxLength' => 160, 'description' => 'Beschreibung für Suchergebnisse.'],
                         'tags' => ['type' => 'string', 'description' => 'Schlagwörter, durch Komma getrennt.'],
-                    ],
+                    ] + $answerFields,
                     'required' => ['slug'],
                 ],
             ),
@@ -301,6 +319,9 @@ final class ContentTools
             'meta_description' => $kept('meta_description', null),
             'category' => (string) $kept('category', 'allgemein'),
             'tags' => $kept('tags', null),
+            'short_answer' => $kept('short_answer', null),
+            'related_product' => $kept('related_product', null),
+            'faq' => $kept('faq', []),
             'cover_hint' => $current['cover_hint'] ?? null,
             'author_id' => $current['author_id'] ?? null,
         ]);
@@ -332,6 +353,11 @@ final class ContentTools
             'meta_description' => $kept('meta_description'),
             'category' => (string) ($current['category'] ?? 'allgemein'),
             'tags' => $kept('tags'),
+            // The route writes whole records: an answer block left out here
+            // would be erased on the live article.
+            'short_answer' => $kept('short_answer'),
+            'related_product' => $kept('related_product'),
+            'faq' => $kept('faq') ?? [],
             'cover_hint' => $current['cover_hint'] ?? null,
             'author_id' => $current['author_id'] ?? null,
         ]);
