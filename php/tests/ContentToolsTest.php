@@ -206,51 +206,7 @@ final class ContentToolsTest extends TestCase
         foreach (['blog_save_draft', 'blog_update_published'] as $name) {
             $props = ContentTools::find($name)?->inputSchema['properties'] ?? [];
             self::assertSame(400, $props['short_answer']['maxLength'] ?? null, $name);
-            self::assertSame('^[a-z0-9-]{1,100}
-    {
-        $api = new FakeForwarder(self::ONE_BLOG + [
-            'GET /blogs/journal/posts/entwurf' => ['status' => 200, 'body' => ['draft' => 1, 'title' => 'T', 'body' => 'B']],
-        ]);
-        $this->expectExceptionMessage('blog_save_draft');
-        (new ContentTools($api))->call('blog_update_published', ['slug' => 'entwurf', 'body' => 'Neu']);
-    }
-
-    public function test_editing_a_released_product_sends_no_status(): void
-    {
-        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => [
-            'product' => ['status' => 'published', 'kind' => 'digital', 'category' => 'webauftritt'],
-            'translations' => ['de' => ['slug' => 'check', 'title' => 'Alt', 'teaser' => 'T', 'body' => 'B']],
-        ]]]);
-        $out = (new ContentTools($api))->call('shop_update_published', ['id' => 5, 'summary' => 'Kurz gesagt.']);
-
-        $sent = $api->lastBody('PUT');
-        self::assertSame('published', $out['status']);
-        self::assertSame('Kurz gesagt.', $sent['summary']);
-        self::assertSame('Alt', $sent['title']);
-        self::assertArrayNotHasKey('status', $sent);
-    }
-
-    public function test_the_live_product_tool_refuses_a_draft(): void
-    {
-        $api = new FakeForwarder(['GET /shop/products/5' => ['status' => 200, 'body' => ['product' => ['status' => 'draft']]]]);
-        $this->expectExceptionMessage('shop_update_product');
-        (new ContentTools($api))->call('shop_update_published', ['id' => 5, 'title' => 'Neu']);
-    }
-
-    public function test_a_draft_scope_does_not_reach_live_content(): void
-    {
-        $names = array_map(static fn ($t): string => $t->name, ContentTools::availableTo(new TokenContext(1, null, ['blog:read', 'blog:write', 'shop:read', 'shop:write'])));
-        self::assertNotContains('blog_update_published', $names);
-        self::assertNotContains('shop_update_published', $names);
-    }
-
-    public function test_a_principal_sees_only_the_tools_of_its_scopes(): void
-    {
-        $names = array_map(static fn ($t): string => $t->name, ContentTools::availableTo(new TokenContext(1, null, ['blog:read'])));
-        self::assertSame(['blog_list_posts', 'blog_get_post'], $names);
-    }
-}
-, $props['related_product']['pattern'] ?? null, $name);
+            self::assertSame('^[a-z0-9-]{1,100}$', $props['related_product']['pattern'] ?? null, $name);
             self::assertSame(6, $props['faq']['maxItems'] ?? null, $name);
             self::assertSame(200, $props['faq']['items']['properties']['question']['maxLength'] ?? null, $name);
             self::assertSame(1000, $props['faq']['items']['properties']['answer']['maxLength'] ?? null, $name);
